@@ -11,26 +11,41 @@ from fnmatch import fnmatchcase
 from importlib import import_module
 from string import printable as printablechars
 from threading import RLock
-from typing import (Any, Dict, List, NamedTuple, Optional, Sequence, Set,
-                    TextIO, Type, Tuple, Union)
+from typing import (
+    Any,
+    Dict,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    TextIO,
+    Type,
+    Tuple,
+    Union,
+)
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 from usb.backend import IBackend
 from usb.core import Device as UsbDevice, USBError
 from usb.util import dispose_resources, get_string as usb_get_string
 from .misc import to_int
 
-#pylint: disable-msg=broad-except
-#pylint: disable-msg=too-many-locals,too-many-branches,too-many-statements
-#pylint: disable-msg=too-many-arguments, too-many-nested-blocks
+# pylint: disable-msg=broad-except
+# pylint: disable-msg=too-many-locals,too-many-branches,too-many-statements
+# pylint: disable-msg=too-many-arguments, too-many-nested-blocks
 
-UsbDeviceDescriptor = NamedTuple('UsbDeviceDescriptor',
-                                 (('vid', int),
-                                  ('pid', int),
-                                  ('bus', Optional[int]),
-                                  ('address', Optional[int]),
-                                  ('sn', Optional[str]),
-                                  ('index', Optional[int]),
-                                  ('description', Optional[str])))
+UsbDeviceDescriptor = NamedTuple(
+    "UsbDeviceDescriptor",
+    (
+        ("vid", int),
+        ("pid", int),
+        ("bus", Optional[int]),
+        ("address", Optional[int]),
+        ("sn", Optional[str]),
+        ("index", Optional[int]),
+        ("description", Optional[str]),
+    ),
+)
 """USB Device descriptor are used to report known information about a FTDI
    compatible device, and as a device selection filter
 
@@ -58,6 +73,7 @@ UsbDeviceKey = Union[Tuple[int, int, int, int], Tuple[int, int]]
    it may be degraded to (vid, pid) 2-uple.
 """
 
+
 class UsbToolsError(Exception):
     """UsbTools error."""
 
@@ -66,7 +82,7 @@ class UsbTools:
     """Helpers to obtain information about connected USB devices."""
 
     # Supported back ends, in preference order
-    BACKENDS = ('pyftdi.d2xx', 'usb.backend.libusb1', 'usb.backend.libusb0')
+    BACKENDS = ("pyftdi.d2xx", "usb.backend.libusb1", "usb.backend.libusb0")
 
     # Need to maintain a list of reference USB devices, to circumvent a
     # limitation in pyusb that prevents from opening several times the same
@@ -78,15 +94,15 @@ class UsbTools:
     UsbApi = None
 
     @classmethod
-    def find_all(cls, vps: Sequence[Tuple[int, int]],
-                 nocache: bool = False) -> \
-            List[Tuple[UsbDeviceDescriptor, int]]:
+    def find_all(
+        cls, vps: Sequence[Tuple[int, int]], nocache: bool = False
+    ) -> List[Tuple[UsbDeviceDescriptor, int]]:
         """Find all devices that match the specified vendor/product pairs.
 
-           :param vps: a sequence of 2-tuple (vid, pid) pairs
-           :param bool nocache: bypass cache to re-enumerate USB devices on
-                                the host
-           :return: a list of 2-tuple (UsbDeviceDescriptor, interface count)
+        :param vps: a sequence of 2-tuple (vid, pid) pairs
+        :param bool nocache: bypass cache to re-enumerate USB devices on
+                             the host
+        :return: a list of 2-tuple (UsbDeviceDescriptor, interface count)
         """
         cls.Lock.acquire()
         try:
@@ -100,25 +116,33 @@ class UsbTools:
                 # TODO: handle / is serial number strings
                 sernum = UsbTools.get_string(dev, dev.iSerialNumber)
                 description = UsbTools.get_string(dev, dev.iProduct)
-                descriptor = UsbDeviceDescriptor(dev.idVendor, dev.idProduct,
-                                                 dev.bus, dev.address,
-                                                 sernum, None, description)
+                descriptor = UsbDeviceDescriptor(
+                    dev.idVendor,
+                    dev.idProduct,
+                    dev.bus,
+                    dev.address,
+                    sernum,
+                    None,
+                    description,
+                )
                 devices.add((descriptor, ifcount))
             return list(devices)
         finally:
             cls.Lock.release()
 
     @classmethod
-    def flush_cache(cls, ):
+    def flush_cache(
+        cls,
+    ):
         """Flush the FTDI device cache.
 
-           It is highly recommanded to call this method a FTDI device is
-           unplugged/plugged back since the last enumeration, as the device
-           may appear on a different USB location each time it is plugged
-           in.
+        It is highly recommanded to call this method a FTDI device is
+        unplugged/plugged back since the last enumeration, as the device
+        may appear on a different USB location each time it is plugged
+        in.
 
-           Failing to clear out the cache may lead to USB Error 19:
-           ``Device may have been disconnected``.
+        Failing to clear out the cache may lead to USB Error 19:
+        ``Device may have been disconnected``.
         """
         cls.Lock.acquire()
         cls.UsbDevices.clear()
@@ -127,43 +151,49 @@ class UsbTools:
     @classmethod
     def get_device(cls, devdesc: UsbDeviceDescriptor) -> UsbDevice:
         """Find a previously open device with the same vendor/product
-           or initialize a new one, and return it.
+        or initialize a new one, and return it.
 
-           If several FTDI devices of the same kind (vid, pid) are connected
-           to the host, either index or serial argument should be used to
-           discriminate the FTDI device.
+        If several FTDI devices of the same kind (vid, pid) are connected
+        to the host, either index or serial argument should be used to
+        discriminate the FTDI device.
 
-           index argument is not a reliable solution as the host may enumerate
-           the USB device in random order. serial argument is more reliable
-           selector and should always be prefered.
+        index argument is not a reliable solution as the host may enumerate
+        the USB device in random order. serial argument is more reliable
+        selector and should always be prefered.
 
-           Some FTDI devices support several interfaces/ports (such as FT2232H
-           and FT4232H). The interface argument selects the FTDI port to use,
-           starting from 1 (not 0).
+        Some FTDI devices support several interfaces/ports (such as FT2232H
+        and FT4232H). The interface argument selects the FTDI port to use,
+        starting from 1 (not 0).
 
-           :param devdesc: Device descriptor that identifies the device by
-                           constraints.
-           :return: PyUSB device instance
+        :param devdesc: Device descriptor that identifies the device by
+                        constraints.
+        :return: PyUSB device instance
         """
         cls.Lock.acquire()
         try:
             if devdesc.index or devdesc.sn or devdesc.description:
                 dev = None
                 if not devdesc.vid:
-                    raise ValueError('Vendor identifier is required')
+                    raise ValueError("Vendor identifier is required")
                 devs = cls._find_devices(devdesc.vid, devdesc.pid)
                 if devdesc.description:
-                    devs = [dev for dev in devs if
-                            UsbTools.get_string(dev, dev.iProduct) ==
-                            devdesc.description]
+                    devs = [
+                        dev
+                        for dev in devs
+                        if UsbTools.get_string(dev, dev.iProduct) == devdesc.description
+                    ]
                 if devdesc.sn:
-                    devs = [dev for dev in devs if
-                            UsbTools.get_string(dev, dev.iSerialNumber) ==
-                            devdesc.sn]
+                    devs = [
+                        dev
+                        for dev in devs
+                        if UsbTools.get_string(dev, dev.iSerialNumber) == devdesc.sn
+                    ]
                 if devdesc.bus is not None and devdesc.address is not None:
-                    devs = [dev for dev in devs if
-                            (devdesc.bus == dev.bus and
-                             devdesc.address == dev.address)]
+                    devs = [
+                        dev
+                        for dev in devs
+                        if (devdesc.bus == dev.bus and devdesc.address == dev.address)
+                    ]
                 if isinstance(devs, set):
                     # there is no guarantee the same index with lead to the
                     # same device. Indexing should be reworked
@@ -176,14 +206,34 @@ class UsbTools:
                 devs = cls._find_devices(devdesc.vid, devdesc.pid)
                 dev = list(devs)[0] if devs else None
             if not dev:
-                raise IOError('Device not found')
+                raise IOError("Device not found")
             try:
-                devkey = (dev.bus, dev.address, devdesc.vid, devdesc.pid)
+                try:
+                    ser = UsbTools.get_string(dev, dev.iSerialNumber)
+                except Exception:
+                    ser = devdesc.sn
+
+                try:
+                    desc = UsbTools.get_string(dev, dev.iProduct)
+                except Exception:
+                    desc = devdesc.description
+                devkey = (
+                    dev.bus,
+                    dev.address,
+                    devdesc.vid,
+                    devdesc.pid,
+                    ser,
+                    desc,
+                )
                 if None in devkey[0:2]:
-                    raise AttributeError('USB backend does not support bus '
-                                         'enumeration')
+                    raise AttributeError("USB backend does not support bus enumeration")
             except AttributeError:
-                devkey = (devdesc.vid, devdesc.pid)
+                devkey = (
+                    devdesc.vid,
+                    devdesc.pid,
+                    devdesc.sn,
+                    devdesc.description,
+                )
             if devkey not in cls.Devices:
                 # only change the active configuration if the active one is
                 # not the first. This allows other libusb sessions running
@@ -209,7 +259,7 @@ class UsbTools:
     def release_device(cls, usb_dev: UsbDevice):
         """Release a previously open device, if it not used anymore.
 
-           :param usb_dev: a previously instanciated USB device instance
+        :param usb_dev: a previously instanciated USB device instance
         """
         # Lookup for ourselves in the class dictionary
         cls.Lock.acquire()
@@ -233,8 +283,8 @@ class UsbTools:
     def release_all_devices(cls, devclass: Optional[Type] = None) -> int:
         """Release all open devices.
 
-           :param devclass: optional class to only release devices of one type
-           :return: the count of device that have been released.
+        :param devclass: optional class to only release devices of one type
+        :return: the count of device that have been released.
         """
         cls.Lock.acquire()
         try:
@@ -253,117 +303,131 @@ class UsbTools:
             cls.Lock.release()
 
     @classmethod
-    def list_devices(cls, urlstr: str,
-                     vdict: Dict[str, int],
-                     pdict: Dict[int, Dict[str, int]],
-                     default_vendor: int) -> \
-            List[Tuple[UsbDeviceDescriptor, int]]:
+    def list_devices(
+        cls,
+        urlstr: str,
+        vdict: Dict[str, int],
+        pdict: Dict[int, Dict[str, int]],
+        default_vendor: int,
+    ) -> List[Tuple[UsbDeviceDescriptor, int]]:
         """List candidates that match the device URL pattern.
 
-           :see: :py:meth:`show_devices` to generate the URLs from the
-                 candidates list
+        :see: :py:meth:`show_devices` to generate the URLs from the
+              candidates list
 
-           :param url: the URL to parse
-           :param vdict: vendor name map of USB vendor ids
-           :param pdict: vendor id map of product name map of product ids
-           :param default_vendor: default vendor id
-           :return: list of (UsbDeviceDescriptor, interface)
+        :param url: the URL to parse
+        :param vdict: vendor name map of USB vendor ids
+        :param pdict: vendor id map of product name map of product ids
+        :param default_vendor: default vendor id
+        :return: list of (UsbDeviceDescriptor, interface)
         """
         urlparts = urlsplit(urlstr)
         if not urlparts.path:
-            raise UsbToolsError('URL string is missing device port')
-        candidates, _ = cls.enumerate_candidates(urlparts, vdict, pdict,
-                                                 default_vendor)
+            raise UsbToolsError("URL string is missing device port")
+        candidates, _ = cls.enumerate_candidates(urlparts, vdict, pdict, default_vendor)
         return candidates
 
     @classmethod
-    def parse_url(cls, urlstr: str, scheme: str,
-                  vdict: Dict[str, int],
-                  pdict: Dict[int, Dict[str, int]],
-                  default_vendor: int) -> Tuple[UsbDeviceDescriptor, int]:
+    def parse_url(
+        cls,
+        urlstr: str,
+        scheme: str,
+        vdict: Dict[str, int],
+        pdict: Dict[int, Dict[str, int]],
+        default_vendor: int,
+    ) -> Tuple[UsbDeviceDescriptor, int]:
         """Parse a device specifier URL.
 
-           :param url: the URL to parse
-           :param scheme: scheme to match in the URL string (scheme://...)
-           :param vdict: vendor name map of USB vendor ids
-           :param pdict: vendor id map of product name map of product ids
-           :param default_vendor: default vendor id
-           :return: UsbDeviceDescriptor, interface
+        :param url: the URL to parse
+        :param scheme: scheme to match in the URL string (scheme://...)
+        :param vdict: vendor name map of USB vendor ids
+        :param pdict: vendor id map of product name map of product ids
+        :param default_vendor: default vendor id
+        :return: UsbDeviceDescriptor, interface
 
-           ..note:
+        ..note:
 
-              URL syntax:
+           URL syntax:
 
-                  protocol://vendor:product[:serial|:index|:bus:addr]/interface
+               protocol://vendor:product[:serial|:index|:bus:addr]/interface
         """
         urlparts = urlsplit(urlstr)
         if scheme != urlparts.scheme:
             raise UsbToolsError("Invalid URL: %s" % urlstr)
         try:
             if not urlparts.path:
-                raise UsbToolsError('URL string is missing device port')
-            path = urlparts.path.strip('/')
-            if path == '?' or (not path and urlstr.endswith('?')):
+                raise UsbToolsError("URL string is missing device port")
+            path = urlparts.path.strip("/")
+            if path == "?" or (not path and urlstr.endswith("?")):
                 report_devices = True
             else:
                 interface = to_int(path)
                 report_devices = False
         except (IndexError, ValueError) as exc:
-            raise UsbToolsError('Invalid device URL: %s' % urlstr) from exc
-        candidates, idx = cls.enumerate_candidates(urlparts, vdict, pdict,
-                                                   default_vendor)
+            raise UsbToolsError("Invalid device URL: %s" % urlstr) from exc
+        candidates, idx = cls.enumerate_candidates(
+            urlparts, vdict, pdict, default_vendor
+        )
         if report_devices:
             UsbTools.show_devices(scheme, vdict, pdict, candidates)
-            raise SystemExit(candidates and
-                             'Please specify the USB device' or
-                             'No USB-Serial device has been detected')
+            raise SystemExit(
+                candidates
+                and "Please specify the USB device"
+                or "No USB-Serial device has been detected"
+            )
         if idx is None:
             if len(candidates) > 1:
-                raise UsbToolsError("%d USB devices match URL '%s'" %
-                                    (len(candidates), urlstr))
+                raise UsbToolsError(
+                    "%d USB devices match URL '%s'" % (len(candidates), urlstr)
+                )
             idx = 0
         try:
             desc, _ = candidates[idx]
             vendor, product = desc[:2]
         except IndexError:
-            raise UsbToolsError('No USB device matches URL %s' %
-                                urlstr) from None
+            raise UsbToolsError("No USB device matches URL %s" % urlstr) from None
         if not vendor:
             cvendors = {candidate[0] for candidate in candidates}
             if len(cvendors) == 1:
                 vendor = cvendors.pop()
         if vendor not in pdict:
-            raise UsbToolsError('Vendor ID %s not supported' %
-                                (vendor and '0x%04x' % vendor))
+            raise UsbToolsError(
+                "Vendor ID %s not supported" % (vendor and "0x%04x" % vendor)
+            )
         if not product:
-            cproducts = {candidate[1] for candidate in candidates
-                         if candidate[0] == vendor}
+            cproducts = {
+                candidate[1] for candidate in candidates if candidate[0] == vendor
+            }
             if len(cproducts) == 1:
                 product = cproducts.pop()
         if product not in pdict[vendor].values():
-            raise UsbToolsError('Product ID %s not supported' %
-                                (product and '0x%04x' % product))
-        devdesc = UsbDeviceDescriptor(vendor, product, desc.bus, desc.address,
-                                      desc.sn, idx, desc.description)
+            raise UsbToolsError(
+                "Product ID %s not supported" % (product and "0x%04x" % product)
+            )
+        devdesc = UsbDeviceDescriptor(
+            vendor, product, desc.bus, desc.address, desc.sn, idx, desc.description
+        )
         return devdesc, interface
 
     @classmethod
-    def enumerate_candidates(cls, urlparts: SplitResult,
-                             vdict: Dict[str, int],
-                             pdict: Dict[int, Dict[str, int]],
-                             default_vendor: int) -> \
-            Tuple[List[Tuple[UsbDeviceDescriptor, int]], Optional[int]]:
+    def enumerate_candidates(
+        cls,
+        urlparts: SplitResult,
+        vdict: Dict[str, int],
+        pdict: Dict[int, Dict[str, int]],
+        default_vendor: int,
+    ) -> Tuple[List[Tuple[UsbDeviceDescriptor, int]], Optional[int]]:
         """Enumerate USB device URLs that match partial URL and VID/PID
-           criteria.
+        criteria.
 
-           :param urlpart: splitted device specifier URL
-           :param vdict: vendor name map of USB vendor ids
-           :param pdict: vendor id map of product name map of product ids
-           :param default_vendor: default vendor id
-           :return: list of (usbdev, iface), parsed index if any
+        :param urlpart: splitted device specifier URL
+        :param vdict: vendor name map of USB vendor ids
+        :param pdict: vendor id map of product name map of product ids
+        :param default_vendor: default vendor id
+        :return: list of (usbdev, iface), parsed index if any
         """
-        specifiers = urlparts.netloc.split(':')
-        plcomps = specifiers + [''] * 2
+        specifiers = urlparts.netloc.split(":")
+        plcomps = specifiers + [""] * 2
         try:
             plcomps[0] = vdict.get(plcomps[0], plcomps[0])
             if plcomps[0]:
@@ -378,13 +442,15 @@ class UsbTools:
                 try:
                     product = to_int(plcomps[1])
                 except ValueError as exc:
-                    raise UsbToolsError('Product %s is not referenced' %
-                                        plcomps[1]) from exc
+                    raise UsbToolsError(
+                        "Product %s is not referenced" % plcomps[1]
+                    ) from exc
             else:
                 product = None
         except (IndexError, ValueError) as exc:
-            raise UsbToolsError('Invalid device URL: %s' %
-                                urlunsplit(urlparts)) from exc
+            raise UsbToolsError(
+                "Invalid device URL: %s" % urlunsplit(urlparts)
+            ) from exc
         sernum = None
         idx = None
         bus = None
@@ -395,8 +461,9 @@ class UsbTools:
                 bus = int(locators[0], 16)
                 address = int(locators[1], 16)
             except ValueError as exc:
-                raise UsbToolsError('Invalid bus/address: %s' %
-                                    ':'.join(locators)) from exc
+                raise UsbToolsError(
+                    "Invalid bus/address: %s" % ":".join(locators)
+                ) from exc
         else:
             if locators and locators[0]:
                 try:
@@ -405,7 +472,7 @@ class UsbTools:
                         raise ValueError()
                     idx = devidx
                     if idx:
-                        idx = devidx-1
+                        idx = devidx - 1
                 except ValueError:
                     sernum = locators[0]
         candidates = []
@@ -417,7 +484,9 @@ class UsbTools:
                 vps.add((vid, products[pid]))
         devices = cls.find_all(vps)
         if sernum:
-            if not [dev for dev, _ in devices if dev.sn and fnmatchcase(dev.sn, sernum)]:
+            if not [
+                dev for dev, _ in devices if dev.sn and fnmatchcase(dev.sn, sernum)
+            ]:
                 raise UsbToolsError("No USB device with S/N '%s'" % sernum)
         for desc, ifcount in devices:
             if vendor and vendor != desc.vid:
@@ -433,21 +502,24 @@ class UsbTools:
         return candidates, idx
 
     @classmethod
-    def show_devices(cls, scheme: str,
-                     vdict: Dict[str, int],
-                     pdict: Dict[int, Dict[str, int]],
-                     devdescs: Sequence[Tuple[UsbDeviceDescriptor, int]],
-                     out: Optional[TextIO] = None):
+    def show_devices(
+        cls,
+        scheme: str,
+        vdict: Dict[str, int],
+        pdict: Dict[int, Dict[str, int]],
+        devdescs: Sequence[Tuple[UsbDeviceDescriptor, int]],
+        out: Optional[TextIO] = None,
+    ):
         """Show supported devices. When the joker url ``scheme://*/?`` is
-           specified as an URL, it generates a list of connected USB devices
-           that match the supported USB devices. It can be used to provide the
-           end-user with a list of valid URL schemes.
+        specified as an URL, it generates a list of connected USB devices
+        that match the supported USB devices. It can be used to provide the
+        end-user with a list of valid URL schemes.
 
-           :param scheme: scheme to match in the URL string (scheme://...)
-           :param vdict: vendor name map of USB vendor ids
-           :param pdict: vendor id map of product name map of product ids
-           :param devdescs: candidate devices
-           :param out: output stream, none for stdout
+        :param scheme: scheme to match in the URL string (scheme://...)
+        :param vdict: vendor name map of USB vendor ids
+        :param pdict: vendor id map of product name map of product ids
+        :param devdescs: candidate devices
+        :param out: output stream, none for stdout
         """
         if not devdescs:
             return
@@ -457,23 +529,24 @@ class UsbTools:
         max_url_len = max([len(url) for url, _ in devstrs])
         print("Available interfaces:", file=out)
         for desc in devstrs:
-            print(('  %%-%ds   %%s' % max_url_len) % desc, file=out)
-        print('', file=out)
+            print(("  %%-%ds   %%s" % max_url_len) % desc, file=out)
+        print("", file=out)
 
     @classmethod
-    def build_dev_strings(cls, scheme: str,
-                          vdict: Dict[str, int],
-                          pdict: Dict[int, Dict[str, int]],
-                          devdescs: Sequence[Tuple[UsbDeviceDescriptor,
-                                                   int]]) -> \
-            List[Tuple[str, str]]:
+    def build_dev_strings(
+        cls,
+        scheme: str,
+        vdict: Dict[str, int],
+        pdict: Dict[int, Dict[str, int]],
+        devdescs: Sequence[Tuple[UsbDeviceDescriptor, int]],
+    ) -> List[Tuple[str, str]]:
         """Build URL and device descriptors from UsbDeviceDescriptors.
 
-           :param scheme: protocol part of the URLs to generate
-           :param vdict: vendor name map of USB vendor ids
-           :param pdict: vendor id map of product name map of product ids
-           :param devdescs: USB devices and interfaces
-           :return: list of (url, descriptors)
+        :param scheme: protocol part of the URLs to generate
+        :param vdict: vendor name map of USB vendor ids
+        :param pdict: vendor id map of product name map of product ids
+        :param devdescs: USB devices and interfaces
+        :return: list of (url, descriptors)
         """
         indices = {}  # Dict[Tuple[int, int], int]
         descs = []
@@ -483,7 +556,7 @@ class UsbTools:
             # try to find a matching string for the current vendor
             vendors = []
             # fallback if no matching string for the current vendor is found
-            vendor = '%04x' % desc.vid
+            vendor = "%04x" % desc.vid
             for vidc in vdict:
                 if vdict[vidc] == desc.vid:
                     vendors.append(vidc)
@@ -492,7 +565,7 @@ class UsbTools:
                 vendor = vendors[0]
             # try to find a matching string for the current vendor
             # fallback if no matching string for the current product is found
-            product = '%04x' % desc.pid
+            product = "%04x" % desc.pid
             try:
                 products = []
                 productids = pdict[desc.vid]
@@ -503,35 +576,34 @@ class UsbTools:
                     product = products[0]
             except KeyError:
                 pass
-            for port in range(1, ifcount+1):
-                fmt = '%s://%s/%d'
+            for port in range(1, ifcount + 1):
+                fmt = "%s://%s/%d"
                 parts = [vendor, product]
                 sernum = desc.sn
                 if not sernum:
-                    sernum = ''
-                if [c for c in sernum if c not in printablechars or c == '?']:
-                    serial = '%d' % indices[ikey]
+                    sernum = ""
+                if [c for c in sernum if c not in printablechars or c == "?"]:
+                    serial = "%d" % indices[ikey]
                 else:
                     serial = sernum
                 if serial:
                     parts.append(serial)
                 elif desc.bus is not None and desc.address is not None:
-                    parts.append('%x' % desc.bus)
-                    parts.append('%x' % desc.address)
+                    parts.append("%x" % desc.bus)
+                    parts.append("%x" % desc.address)
                 # the description may contain characters that cannot be
                 # emitted in the output stream encoding format
                 try:
-                    url = fmt % (scheme, ':'.join(parts), port)
+                    url = fmt % (scheme, ":".join(parts), port)
                 except Exception:
-                    url = fmt % (scheme, ':'.join([vendor, product, '???']),
-                                 port)
+                    url = fmt % (scheme, ":".join([vendor, product, "???"]), port)
                 try:
                     if desc.description:
-                        description = '(%s)' % desc.description
+                        description = "(%s)" % desc.description
                     else:
-                        description = ''
+                        description = ""
                 except Exception:
-                    description = ''
+                    description = ""
                 descs.append((url, description))
         return descs
 
@@ -539,16 +611,16 @@ class UsbTools:
     def get_string(cls, device: UsbDevice, stridx: int) -> str:
         """Retrieve a string from the USB device, dealing with PyUSB API breaks
 
-           :param device: USB device instance
-           :param stridx: the string identifier
-           :return: the string read from the USB device
+        :param device: USB device instance
+        :param stridx: the string identifier
+        :return: the string read from the USB device
         """
         if cls.UsbApi is None:
-            #pylint: disable-msg=import-outside-toplevel
+            # pylint: disable-msg=import-outside-toplevel
             import inspect
-            args, _, _, _ = \
-                inspect.signature(UsbDevice.read).parameters
-            if (len(args) >= 3) and args[1] == 'length':
+
+            args, _, _, _ = inspect.signature(UsbDevice.read).parameters
+            if (len(args) >= 3) and args[1] == "length":
                 cls.UsbApi = 1
             else:
                 cls.UsbApi = 2
@@ -558,15 +630,15 @@ class UsbTools:
             return usb_get_string(device, 64, stridx)
         except UnicodeDecodeError:
             # do not abort if EEPROM data is somewhat incoherent
-            return ''
+            return ""
 
     @classmethod
     def find_backend(cls) -> IBackend:
         """Try to find and load an PyUSB backend.
 
-           ..note:: There is no need to call this method for regular usage.
+        ..note:: There is no need to call this method for regular usage.
 
-           :return: PyUSB backend
+        :return: PyUSB backend
         """
         cls.Lock.acquire()
         try:
@@ -575,25 +647,26 @@ class UsbTools:
             cls.Lock.release()
 
     @classmethod
-    def _find_devices(cls, vendor: int, product: int,
-                      nocache: bool = False) -> Set[UsbDevice]:
+    def _find_devices(
+        cls, vendor: int, product: int, nocache: bool = False
+    ) -> Set[UsbDevice]:
         """Find a USB device and return it.
 
-           This code re-implements the usb.core.find() method using a local
-           cache to avoid calling several times the underlying LibUSB and the
-           system USB calls to enumerate the available USB devices. As these
-           calls are time-hungry (about 1 second/call), the enumerated devices
-           are cached. It consumes a bit more memory but dramatically improves
-           start-up time.
-           Hopefully, this kludge is temporary and replaced with a better
-           implementation from PyUSB at some point.
+        This code re-implements the usb.core.find() method using a local
+        cache to avoid calling several times the underlying LibUSB and the
+        system USB calls to enumerate the available USB devices. As these
+        calls are time-hungry (about 1 second/call), the enumerated devices
+        are cached. It consumes a bit more memory but dramatically improves
+        start-up time.
+        Hopefully, this kludge is temporary and replaced with a better
+        implementation from PyUSB at some point.
 
-           :param vendor: USB vendor id
-           :param product: USB product id
-           :param bool nocache: bypass cache to re-enumerate USB devices on
-                                the host
-           :return: a set of USB device matching the vendor/product identifier
-                    pair
+        :param vendor: USB vendor id
+        :param product: USB product id
+        :param bool nocache: bypass cache to re-enumerate USB devices on
+                             the host
+        :return: a set of USB device matching the vendor/product identifier
+                 pair
         """
         backend = cls._load_backend()
         vidpid = (vendor, product)
@@ -613,7 +686,7 @@ class UsbTools:
                     if products and (device.idProduct not in products):
                         continue
                     devs.add(device)
-            if sys.platform == 'win32':
+            if sys.platform == "win32":
                 # ugly kludge for a boring OS:
                 # on Windows, the USB stack may enumerate the very same
                 # devices several times: a real device with N interface
@@ -625,7 +698,15 @@ class UsbTools:
                     vid = dev.idVendor
                     pid = dev.idProduct
                     ifc = max([cfg.bNumInterfaces for cfg in dev])
-                    k = (vid, pid, dev.bus, dev.address)
+                    try:
+                        ser = UsbTools.get_string(device=dev, stridx=dev.iSerialNumber)
+                    except Exception:
+                        ser = None
+                    try:
+                        desc = UsbTools.get_string(device=dev, stridx=dev.iProduct)
+                    except Exception:
+                        desc = None
+                    k = (vid, pid, dev.bus, dev.address, ser, desc)
                     if k not in filtered_devs:
                         filtered_devs[k] = dev
                     else:
@@ -641,15 +722,15 @@ class UsbTools:
     def _get_backend_device(cls, device: UsbDevice) -> Any:
         """Return the backend implementation of a device.
 
-           :param device: the UsbDevice (usb.core.Device)
-           :return: the implementation of any
+        :param device: the UsbDevice (usb.core.Device)
+        :return: the implementation of any
         """
         try:
-            #pylint: disable-msg=protected-access
+            # pylint: disable-msg=protected-access
             # need to access private member _ctx of PyUSB device
             # (resource manager) until PyUSB #302 is addressed
             return device._ctx.dev
-            #pylint: disable-msg=protected-access
+            # pylint: disable-msg=protected-access
         except AttributeError:
             return None
 
@@ -661,4 +742,4 @@ class UsbTools:
             backend = mod.get_backend()
             if backend is not None:
                 return backend
-        raise ValueError('No backend available')
+        raise ValueError("No backend available")

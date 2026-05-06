@@ -530,8 +530,14 @@ class _DeviceDescriptor:
         self.iSerialNumber = 0x03
         self.bNumConfigurations = 0x01
 
-        self.address = dev.loc_id & 0xF
-        self.bus = (dev.loc_id >> 4) & 0xF
+        if dev.loc_id:
+            self.address = dev.loc_id & 0xFFFF
+            self.bus = (dev.loc_id >> 16) & 0xFFFF
+        else:
+            # Fallback for invalid/unknown D2XX entries.
+            # Valid FTDI devices usually have nonzero loc_id.
+            self.address = 0
+            self.bus = 0
         self.port_number = None
         self.port_numbers = None
         self.speed = None
@@ -670,7 +676,6 @@ class _D2xx(usb.backend.IBackend):
             else:
                 device.default_interface = 0
                 device.interface_handles[0].available = True
-
             if not flags & FT_FLAGS_OPENED:
                 for existing_device in devices:
                     if existing_device.serial_number == device.serial_number:
@@ -680,7 +685,6 @@ class _D2xx(usb.backend.IBackend):
                         break
                 else:
                     devices.append(device)
-
         return devices
 
     def get_device_descriptor(self, dev):

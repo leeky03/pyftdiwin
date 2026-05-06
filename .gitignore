@@ -9,3 +9,5 @@ build/
 sphinx/
 .vs/
 .vscode/
+tests/
+.venv/
